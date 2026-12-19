@@ -40,6 +40,14 @@ const TEAMS_ORIGINS = new Set([
   LEGACY_TEAMS_ORIGIN,
 ]);
 
+// How long the clearing of the legacy origin's leftovers gets before the
+// attempt is given up on. It is housekeeping (see clearLegacyPrecache), so a
+// deadline that runs out only leaves the leftovers for the next launch, whereas
+// a CDP round-trip that never answers would hang the launch before anything has
+// been navigated. Generous, because the first clear on a profile built up over
+// months has a few hundred megabytes to delete.
+const CLEAR_LEGACY_PRECACHE_TIMEOUT_MS = 30_000;
+
 // How long the daemon's page gets to show its chat list before it is treated as
 // stale and reloaded. A healthy tab has it rendered already, so this only has to
 // cover a client that is busy, not one that is booting.
@@ -187,19 +195,41 @@ export async function openTeams({
 // no longer there.
 async function clearLegacyPrecache(context, page) {
   try {
-    const cdp = await context.newCDPSession(page);
-    try {
-      await cdp.send('Storage.clearDataForOrigin', {
-        origin: LEGACY_TEAMS_ORIGIN,
-        storageTypes: 'service_workers,cache_storage',
-      });
-    } finally {
-      await cdp.detach().catch(() => {});
-    }
+    // Raced against a deadline, because the catch below covers the CDP calls
+    // failing but not their never answering: on a wedged browser a round-trip
+    // can simply not come back, and this runs before anything has been
+    // navigated, so the command would print nothing and never return. Every
+    // other blocking step on this path is bounded for the same reason.
+    const dropped = dropLegacyOriginStorage(context, page);
+    // The deadline may win the race, which leaves dropped's own rejection
+    // without a handler; this gives it one without keeping the race from
+    // seeing it.
+    dropped.catch(() => {});
+    await Promise.race([
+      dropped,
+      new Promise((_, reject) => setTimeout(
+        () => reject(new Error(`did not finish within ${CLEAR_LEGACY_PRECACHE_TIMEOUT_MS / 1000}s`)),
+        CLEAR_LEGACY_PRECACHE_TIMEOUT_MS,
+      ).unref()),
+    ]);
   } catch (err) {
     // Housekeeping, not a precondition: a profile keeping a few hundred stale
     // megabytes is not a reason to refuse to open Teams.
     console.log(`Could not clear the old ${LEGACY_TEAMS_ORIGIN} cache: ${err.message}`);
+  }
+}
+
+// The CDP side of the above, split out so the whole exchange — opening the
+// session as much as the clear itself — sits inside that deadline.
+async function dropLegacyOriginStorage(context, page) {
+  const cdp = await context.newCDPSession(page);
+  try {
+    await cdp.send('Storage.clearDataForOrigin', {
+      origin: LEGACY_TEAMS_ORIGIN,
+      storageTypes: 'service_workers,cache_storage',
+    });
+  } finally {
+    await cdp.detach().catch(() => {});
   }
 }
 
