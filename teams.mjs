@@ -18,14 +18,21 @@ import { findSentMessage, isDeliveredMessageId, isSessionEvidence, renderedMessa
 export const PROFILE_DIR = process.env.TEAMS_PROFILE || '.profile';
 export const AUTH_PATH = process.env.TEAMS_AUTH || '.auth/user.json';
 
-const TEAMS_URL = 'https://teams.microsoft.com/v2/?ctx=chat';
+// Teams is asked for on the host it ends up on rather than on the legacy one
+// (teams.microsoft.com), which still serves the whole client instead of
+// redirecting to it: asking for that host boots Teams there, has its service
+// worker precache the build, and only then moves the client to
+// teams.cloud.microsoft. That leaves a second precache behind, and the
+// abandoned origin never prunes it, so the profile grows by a build — a few
+// hundred MB — with every Teams release, and each build is fetched twice.
+const TEAMS_URL = 'https://teams.cloud.microsoft/v2/?ctx=chat';
 // The origins a Teams tab's URL can have, for picking it out of the shared
 // browser's pages. The path is rewritten by the SPA as it is navigated; the
-// origin is not. TEAMS_URL redirects to teams.cloud.microsoft, though, and the
-// client has moved between hosts before, so this lists the origins Teams lands
-// on rather than the one it is asked for. A hint rather than the last word, for
-// the same reason: a tab on a host missing from here is still recognised, by
-// asking the page itself — see refreshPage().
+// origin is not. The client has moved between hosts before, and the legacy host
+// still serves it, so this lists every origin a Teams tab may be sitting on
+// rather than only the one it is asked for. A hint rather than the last word,
+// for the same reason: a tab on a host missing from here is still recognised,
+// by asking the page itself — see refreshPage().
 const TEAMS_ORIGINS = new Set([
   'https://teams.cloud.microsoft',
   'https://teams.microsoft.com',
