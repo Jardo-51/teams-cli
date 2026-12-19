@@ -371,12 +371,6 @@ offer the "Stay signed in?" option, the login scripts (`manual-login.mjs` and
 localStorage) to a storageState file (`$TEAMS_AUTH`, default `.auth/user.json`),
 which the other scripts restore before navigating.
 
-Teams is opened at `https://teams.cloud.microsoft`, the host the client ends up
-on, and not at the legacy `teams.microsoft.com`. The legacy host still serves the
-whole client rather than redirecting, so asking for it boots Teams there first
-and only then moves the client across — which costs a second service-worker
-precache of the build in the profile, one the abandoned origin never prunes.
-
 `teams.mjs` holds what the scripts share — obtaining a Teams page (from the
 daemon, or from a browser of the command's own), the preamble both login scripts
 run before they can open a browser, finding and opening a chat by name, scrolling
