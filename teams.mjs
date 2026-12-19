@@ -22,13 +22,10 @@ export const AUTH_PATH = process.env.TEAMS_AUTH || '.auth/user.json';
 // (teams.microsoft.com), which still serves the whole client instead of
 // redirecting to it: asking for that host boots Teams there, has its service
 // worker precache the build, and only then moves the client to
-// teams.cloud.microsoft — leaving a second precache behind that the abandoned
-// origin never prunes, so it grows by a build with every Teams release. See
-// clearLegacyPrecache(), which drops what earlier runs left in profiles.
+// teams.cloud.microsoft. That leaves a second precache behind, and the
+// abandoned origin never prunes it, so the profile grows by a build — a few
+// hundred MB — with every Teams release, and each build is fetched twice.
 const TEAMS_URL = 'https://teams.cloud.microsoft/v2/?ctx=chat';
-// The host Teams used to be opened on. Kept both because a tab can still be
-// sitting on it (see TEAMS_ORIGINS) and so its leftovers can be found.
-const LEGACY_TEAMS_ORIGIN = 'https://teams.microsoft.com';
 // The origins a Teams tab's URL can have, for picking it out of the shared
 // browser's pages. The path is rewritten by the SPA as it is navigated; the
 // origin is not. The client has moved between hosts before, and the legacy host
@@ -38,16 +35,8 @@ const LEGACY_TEAMS_ORIGIN = 'https://teams.microsoft.com';
 // by asking the page itself — see refreshPage().
 const TEAMS_ORIGINS = new Set([
   'https://teams.cloud.microsoft',
-  LEGACY_TEAMS_ORIGIN,
+  'https://teams.microsoft.com',
 ]);
-
-// How long the clearing of the legacy origin's leftovers gets before the
-// attempt is given up on. It is housekeeping (see clearLegacyPrecache), so a
-// deadline that runs out only leaves the leftovers for the next launch, whereas
-// a CDP round-trip that never answers would hang the launch before anything has
-// been navigated. Generous, because the first clear on a profile built up over
-// months has a few hundred megabytes to delete.
-const CLEAR_LEGACY_PRECACHE_TIMEOUT_MS = 30_000;
 
 // How long the daemon's page gets to show its chat list before it is treated as
 // stale and reloaded. A healthy tab has it rendered already, so this only has to
@@ -169,69 +158,11 @@ export async function openTeams({
 
   const page = context.pages()[0] ?? await context.newPage();
 
-  await clearLegacyPrecache(context, page);
-
   watchSession(page);
   console.log('Opening Teams...');
   await page.goto(TEAMS_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
   return { context, page, close: () => context.close() };
-}
-
-// Drops whatever the legacy Teams host left in this profile: its service worker
-// and that worker's caches.
-//
-// Runs on every browser this process launches, which is where a profile is
-// opened at all — the daemon's browser, the login scripts, and a command with
-// the daemon switched off. Doing it per launch rather than once and remembering
-// so keeps it stateless: on a profile that has already been cleaned there is
-// nothing to delete and the call is a no-op, and a profile that somehow picks
-// the leftovers up again is cleaned the next time it is opened.
-//
-// Only those two storage types, so the origin's cookies and localStorage are
-// left alone: a precache is rebuilt from the network on demand, while what a
-// sign-in left on the legacy host is not, and no amount of disk is worth
-// risking a login over. Deleting the CacheStorage directory from disk instead
-// would leave the profile's service-worker database pointing at storage that is
-// no longer there.
-async function clearLegacyPrecache(context, page) {
-  try {
-    // Raced against a deadline, because the catch below covers the CDP calls
-    // failing but not their never answering: on a wedged browser a round-trip
-    // can simply not come back, and this runs before anything has been
-    // navigated, so the command would print nothing and never return. Every
-    // other blocking step on this path is bounded for the same reason.
-    const dropped = dropLegacyOriginStorage(context, page);
-    // The deadline may win the race, which leaves dropped's own rejection
-    // without a handler; this gives it one without keeping the race from
-    // seeing it.
-    dropped.catch(() => {});
-    await Promise.race([
-      dropped,
-      new Promise((_, reject) => setTimeout(
-        () => reject(new Error(`did not finish within ${CLEAR_LEGACY_PRECACHE_TIMEOUT_MS / 1000}s`)),
-        CLEAR_LEGACY_PRECACHE_TIMEOUT_MS,
-      ).unref()),
-    ]);
-  } catch (err) {
-    // Housekeeping, not a precondition: a profile keeping a few hundred stale
-    // megabytes is not a reason to refuse to open Teams.
-    console.log(`Could not clear the old ${LEGACY_TEAMS_ORIGIN} cache: ${err.message}`);
-  }
-}
-
-// The CDP side of the above, split out so the whole exchange — opening the
-// session as much as the clear itself — sits inside that deadline.
-async function dropLegacyOriginStorage(context, page) {
-  const cdp = await context.newCDPSession(page);
-  try {
-    await cdp.send('Storage.clearDataForOrigin', {
-      origin: LEGACY_TEAMS_ORIGIN,
-      storageTypes: 'service_workers,cache_storage',
-    });
-  } finally {
-    await cdp.detach().catch(() => {});
-  }
 }
 
 // The preamble both login scripts share, differing only in whether the browser

@@ -372,17 +372,10 @@ localStorage) to a storageState file (`$TEAMS_AUTH`, default `.auth/user.json`),
 which the other scripts restore before navigating.
 
 Teams is opened at `https://teams.cloud.microsoft`, the host the client ends up
-on. The legacy host (`teams.microsoft.com`) still serves the whole client rather
-than redirecting, so asking for it boots Teams there first and leaves a second
-service-worker precache of the build in the profile — one the abandoned origin
-never prunes, so it grows by a build (a few hundred MB) with every Teams release.
-Every browser the scripts launch therefore drops that origin's service worker and
-caches before navigating, so a profile still carrying those leftovers is cleaned
-the next time a browser opens it. A daemon that is already up launched its
-browser before then, so it keeps the leftovers until it is restarted
-(`node teams-daemon.mjs --stop`, after which the next command starts a fresh
-one). Its cookies and localStorage are left alone — a precache comes back from
-the network on demand, whereas what a sign-in left there does not.
+on, and not at the legacy `teams.microsoft.com`. The legacy host still serves the
+whole client rather than redirecting, so asking for it boots Teams there first
+and only then moves the client across — which costs a second service-worker
+precache of the build in the profile, one the abandoned origin never prunes.
 
 `teams.mjs` holds what the scripts share — obtaining a Teams page (from the
 daemon, or from a browser of the command's own), the preamble both login scripts
