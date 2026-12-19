@@ -18,17 +18,26 @@ import { findSentMessage, isDeliveredMessageId, isSessionEvidence, renderedMessa
 export const PROFILE_DIR = process.env.TEAMS_PROFILE || '.profile';
 export const AUTH_PATH = process.env.TEAMS_AUTH || '.auth/user.json';
 
-const TEAMS_URL = 'https://teams.microsoft.com/v2/?ctx=chat';
+// Teams is asked for on the host it ends up on rather than on the legacy one
+// (teams.microsoft.com), which still serves the whole client instead of
+// redirecting to it: asking for that host boots Teams there, has its service
+// worker precache the build, and only then moves the client to
+// teams.cloud.microsoft — leaving a second precache behind that the abandoned
+// origin never prunes, so it grows by a build with every Teams release. See
+// clearLegacyPrecache(), which drops what earlier runs left in profiles.
+const TEAMS_URL = 'https://teams.cloud.microsoft/v2/?ctx=chat';
+// The host Teams used to be opened on, kept only so its leftovers can be found.
+const LEGACY_TEAMS_ORIGIN = 'https://teams.microsoft.com';
 // The origins a Teams tab's URL can have, for picking it out of the shared
 // browser's pages. The path is rewritten by the SPA as it is navigated; the
-// origin is not. TEAMS_URL redirects to teams.cloud.microsoft, though, and the
-// client has moved between hosts before, so this lists the origins Teams lands
-// on rather than the one it is asked for. A hint rather than the last word, for
-// the same reason: a tab on a host missing from here is still recognised, by
-// asking the page itself — see refreshPage().
+// origin is not. The client has moved between hosts before, and the legacy host
+// still serves it, so this lists every origin a Teams tab may be sitting on
+// rather than only the one it is asked for. A hint rather than the last word,
+// for the same reason: a tab on a host missing from here is still recognised,
+// by asking the page itself — see refreshPage().
 const TEAMS_ORIGINS = new Set([
   'https://teams.cloud.microsoft',
-  'https://teams.microsoft.com',
+  LEGACY_TEAMS_ORIGIN,
 ]);
 
 // How long the daemon's page gets to show its chat list before it is treated as
@@ -151,11 +160,47 @@ export async function openTeams({
 
   const page = context.pages()[0] ?? await context.newPage();
 
+  await clearLegacyPrecache(context, page);
+
   watchSession(page);
   console.log('Opening Teams...');
   await page.goto(TEAMS_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
 
   return { context, page, close: () => context.close() };
+}
+
+// Drops whatever the legacy Teams host left in this profile: its service worker
+// and that worker's caches.
+//
+// Runs on every browser this process launches, which is where a profile is
+// opened at all — the daemon's browser, the login scripts, and a command with
+// the daemon switched off. Doing it per launch rather than once and remembering
+// so keeps it stateless: on a profile that has already been cleaned there is
+// nothing to delete and the call is a no-op, and a profile that somehow picks
+// the leftovers up again is cleaned the next time it is opened.
+//
+// Only those two storage types, so the origin's cookies and localStorage are
+// left alone: a precache is rebuilt from the network on demand, while what a
+// sign-in left on the legacy host is not, and no amount of disk is worth
+// risking a login over. Deleting the CacheStorage directory from disk instead
+// would leave the profile's service-worker database pointing at storage that is
+// no longer there.
+async function clearLegacyPrecache(context, page) {
+  try {
+    const cdp = await context.newCDPSession(page);
+    try {
+      await cdp.send('Storage.clearDataForOrigin', {
+        origin: LEGACY_TEAMS_ORIGIN,
+        storageTypes: 'service_workers,cache_storage',
+      });
+    } finally {
+      await cdp.detach().catch(() => {});
+    }
+  } catch (err) {
+    // Housekeeping, not a precondition: a profile keeping a few hundred stale
+    // megabytes is not a reason to refuse to open Teams.
+    console.log(`Could not clear the old ${LEGACY_TEAMS_ORIGIN} cache: ${err.message}`);
+  }
 }
 
 // The preamble both login scripts share, differing only in whether the browser
