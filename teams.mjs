@@ -26,7 +26,8 @@ export const AUTH_PATH = process.env.TEAMS_AUTH || '.auth/user.json';
 // origin never prunes, so it grows by a build with every Teams release. See
 // clearLegacyPrecache(), which drops what earlier runs left in profiles.
 const TEAMS_URL = 'https://teams.cloud.microsoft/v2/?ctx=chat';
-// The host Teams used to be opened on, kept only so its leftovers can be found.
+// The host Teams used to be opened on. Kept both because a tab can still be
+// sitting on it (see TEAMS_ORIGINS) and so its leftovers can be found.
 const LEGACY_TEAMS_ORIGIN = 'https://teams.microsoft.com';
 // The origins a Teams tab's URL can have, for picking it out of the shared
 // browser's pages. The path is rewritten by the SPA as it is navigated; the
