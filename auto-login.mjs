@@ -313,8 +313,15 @@ try {
     const anotherWay = page.getByRole('link', { name: 'Sign in another way' });
     const moreMethods = page.getByRole('link', { name: 'Show more verification methods' });
     // The phone button's name carries a masked number that differs per account,
-    // so match on the "Text" prefix.
-    const textMethod = page.getByRole('button', { name: /^Text/ });
+    // so match on the "Text" prefix — which an account with two text-capable
+    // numbers registered matches twice, one button per number. Playwright's
+    // strict mode fails every read of a locator that matches more than one
+    // element, so without the .first() such an account would not merely pick
+    // the wrong number, it would not get past this page at all: the rejection
+    // inside chooseTextMethod's wait comes back as firstVisible's timeout,
+    // blaming a button that never appeared for two that did. Either number
+    // texts the same person, so take the first and let the login go on.
+    const textMethod = page.getByRole('button', { name: /^Text/ }).first();
     const codeInput = page.getByRole('textbox', { name: 'Enter code' });
     const step = await firstVisible(
       {
