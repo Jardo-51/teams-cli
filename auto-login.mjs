@@ -253,6 +253,11 @@ async function submitCode(page, codeInput) {
 // costs nothing that way. The run fails only once no link is left unclicked and
 // the text button still has not appeared, which firstVisible reports by naming
 // what it waited for.
+//
+// Those names are the caller's to choose, and they reach the user verbatim in
+// that report — so a link has to be handed in under the same name the race
+// before this one gives it, or the two timeouts describe one missing link as
+// two different things.
 async function chooseTextMethod(reveals, textMethod) {
   const pending = new Map(Object.entries(reveals));
   for (;;) {
@@ -364,7 +369,7 @@ try {
       METHOD_OFFER_GRACE_MS,
     ).then(() => true, () => false);
     if (methodOffered) {
-      await chooseTextMethod({ 'method choice': anotherWay, 'more methods': moreMethods }, textMethod);
+      await chooseTextMethod({ 'method choice': anotherWay, 'method list': moreMethods }, textMethod);
       console.log('An MFA code has been sent to your phone.');
     } else {
       // The phone can only be named when this run is what put the page on it.
