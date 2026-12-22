@@ -128,6 +128,14 @@ const CODE_ACCEPT_GRACE_MS = 5_000;
 // page, so it need not be as generous as the code waits, but every click still
 // goes back to the identity provider and comes back with a new rendering.
 const METHOD_CHOICE_TIMEOUT_MS = 30_000;
+// How long the ways on to the text method get to appear before the page is
+// taken at its word that it is offering none. The preferred method's code box
+// and the link away from it are drawn by one page but not necessarily in one
+// frame, and an instantaneous read the moment the box wins its race would call
+// a choice absent that was a render away from being there. Short, because this
+// is the whole cost of the text-only account, which really has nothing to wait
+// for.
+const METHOD_OFFER_GRACE_MS = 2_000;
 
 // Whether the locator went away within the budget. A detached element counts as
 // hidden, which is what a page navigating away from the code entry produces.
@@ -198,7 +206,7 @@ async function submitCode(page, codeInput) {
     for (let attempt = 1; attempt <= MAX_CODE_ATTEMPTS; attempt++) {
       let code = '';
       while (!code) {
-        code = (await rl.question('Enter the MFA code sent to your phone: ')).trim();
+        code = (await rl.question('Enter the MFA code: ')).trim();
       }
 
       // A verification that finished after its budget ran out lands while the
@@ -214,7 +222,7 @@ async function submitCode(page, codeInput) {
 
       if (await codeAccepted(codeInput, alerts, staleAlerts)) return;
 
-      console.log('That code was not accepted. Check the message and try again.');
+      console.log('That code was not accepted. Check it and try again.');
     }
 
     // The guard above only rescues a wrong verdict at the top of a *later*
@@ -346,14 +354,28 @@ try {
     // looking for the phone. An account with text as its only method is the one
     // that has neither link: it is already on the right code page, and there is
     // nothing here to click.
-    const methodOffered = (await anotherWay.isVisible())
-      || (await moreMethods.isVisible())
-      || (await textMethod.isVisible());
+    //
+    // Asked with a wait rather than three reads of what happens to be painted
+    // this instant: the box and the link come up together, but a box that wins
+    // by a frame would otherwise have the script conclude there is no choice
+    // and sit out the Authenticator prompt it meant to leave behind.
+    const methodOffered = await firstVisible(
+      { 'method choice': anotherWay, 'method list': moreMethods, 'text method': textMethod },
+      METHOD_OFFER_GRACE_MS,
+    ).then(() => true, () => false);
     if (methodOffered) {
       await chooseTextMethod({ 'method choice': anotherWay, 'more methods': moreMethods }, textMethod);
+      console.log('An MFA code has been sent to your phone.');
+    } else {
+      // The phone can only be named when this run is what put the page on it.
+      // Nothing was on offer here, so the account has one method and the page
+      // is already asking for its code — but which method that is, nothing this
+      // script reads will say. Text-only accounts have had their message by
+      // now; an Authenticator-only account is waiting on its app, and telling
+      // that user a text is on its way sends them to a phone that never buzzes.
+      console.log('The account offers a single verification method — enter the code it is asking for.');
     }
 
-    console.log('An MFA code has been sent to your phone.');
     await submitCode(page, codeInput);
 
     // Entra ID may interpose a "Stay signed in?" prompt between MFA and the SPA.
