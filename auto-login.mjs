@@ -123,6 +123,11 @@ const CODE_POLL_MS = 500;
 // alert is not proof of rejection — the MFA pages announce things that are not
 // errors — so a code the page went on to accept still gets to win.
 const CODE_ACCEPT_GRACE_MS = 5_000;
+// How long each step towards the text-message method gets: one reveal link
+// being clicked and the list it opens being drawn. Nobody is typing on this
+// page, so it need not be as generous as the code waits, but every click still
+// goes back to the identity provider and comes back with a new rendering.
+const METHOD_CHOICE_TIMEOUT_MS = 30_000;
 
 // Whether the locator went away within the budget. A detached element counts as
 // hidden, which is what a page navigating away from the code entry produces.
@@ -224,6 +229,42 @@ async function submitCode(page, codeInput) {
   }
 }
 
+// Clicks through to the text-message method on the verification-method page.
+//
+// How far away that method is varies by account. Entra ID opens on the page of
+// the account's preferred method — a code from the Authenticator app, say —
+// which offers "Sign in another way" to the list of the other methods; that
+// list then shows only the first few and keeps the rest, text among them,
+// behind "Show more verification methods". An account can also land on the list
+// straight away, and one whose only method is text gets no list at all, which
+// is why the caller leaves this unused when no choice is on offer.
+//
+// So instead of a fixed sequence of clicks, each reveal link is clicked only
+// when it is what is actually on the page, and the text button is looked for
+// again after every click. A link Entra ID stops showing — or starts showing —
+// costs nothing that way. The run fails only once no link is left unclicked and
+// the text button still has not appeared, which firstVisible reports by naming
+// what it waited for.
+async function chooseTextMethod(reveals, textMethod) {
+  const pending = new Map(Object.entries(reveals));
+  for (;;) {
+    const seen = await firstVisible(
+      { 'text method': textMethod, ...Object.fromEntries(pending) },
+      METHOD_CHOICE_TIMEOUT_MS,
+    );
+    if (seen === 'text method') {
+      await textMethod.click();
+      return;
+    }
+    // Dropped before it is clicked rather than after: a link that survives its
+    // own click — one that expands the list in place would — must not be picked
+    // again in the next round instead of the link that is meant to follow it.
+    const link = pending.get(seen);
+    pending.delete(seen);
+    await link.click();
+  }
+}
+
 try {
   console.log(`Signing in as ${email}...`);
 
@@ -261,23 +302,38 @@ try {
     // of surfacing later as a timeout on a locator unrelated to the cause.
     const passwordError = page.locator('#passwordError');
     const anotherWay = page.getByRole('link', { name: 'Sign in another way' });
+    const moreMethods = page.getByRole('link', { name: 'Show more verification methods' });
+    // The phone button's name carries a masked number that differs per account,
+    // so match on the "Text" prefix.
+    const textMethod = page.getByRole('button', { name: /^Text/ });
     const codeInput = page.getByRole('textbox', { name: 'Enter code' });
     const step = await firstVisible(
-      { 'password error': passwordError, 'method choice': anotherWay, 'code entry': codeInput },
+      {
+        'password error': passwordError,
+        'method choice': anotherWay,
+        'method list': moreMethods,
+        'code entry': codeInput,
+      },
       60000,
     );
     if (step === 'password error') {
       throw new Error(`Sign-in was rejected: ${(await passwordError.innerText()).trim()}`);
     }
 
-    // Choose SMS as the verification method. The link is only offered when the
-    // account has more than one method registered — with text as the only or
-    // default method, Entra ID goes straight to the code-entry page. The phone
-    // button's name carries a masked number that differs per account, so match
-    // on the "Text" prefix.
-    if (step === 'method choice') {
-      await anotherWay.click();
-      await page.getByRole('button', { name: /^Text/ }).click();
+    // Choose SMS as the verification method — but only when a choice is on
+    // offer, which is asked of the page rather than read off which locator won
+    // the race above. The preferred method's page carries its own code box
+    // *and* the link to the other methods, so both are up at the same moment
+    // and either can win; the link is the one that decides what happens next,
+    // and a code box that belongs to the Authenticator app is no reason to stop
+    // looking for the phone. An account with text as its only method is the one
+    // that has neither link: it is already on the right code page, and there is
+    // nothing here to click.
+    const methodOffered = (await anotherWay.isVisible())
+      || (await moreMethods.isVisible())
+      || (await textMethod.isVisible());
+    if (methodOffered) {
+      await chooseTextMethod({ 'method choice': anotherWay, 'more methods': moreMethods }, textMethod);
     }
 
     console.log('An MFA code has been sent to your phone.');
