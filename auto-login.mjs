@@ -123,6 +123,19 @@ const CODE_POLL_MS = 500;
 // alert is not proof of rejection — the MFA pages announce things that are not
 // errors — so a code the page went on to accept still gets to win.
 const CODE_ACCEPT_GRACE_MS = 5_000;
+// How long each step towards the text-message method gets: one reveal link
+// being clicked and the list it opens being drawn. Nobody is typing on this
+// page, so it need not be as generous as the code waits, but every click still
+// goes back to the identity provider and comes back with a new rendering.
+const METHOD_CHOICE_TIMEOUT_MS = 30_000;
+// How long the ways on to the text method get to appear before the page is
+// taken at its word that it is offering none. The preferred method's code box
+// and the link away from it are drawn by one page but not necessarily in one
+// frame, and an instantaneous read the moment the box wins its race would call
+// a choice absent that was a render away from being there. Short, because this
+// is the whole cost of the text-only account, which really has nothing to wait
+// for.
+const METHOD_OFFER_GRACE_MS = 2_000;
 
 // Whether the locator went away within the budget. A detached element counts as
 // hidden, which is what a page navigating away from the code entry produces.
@@ -193,7 +206,7 @@ async function submitCode(page, codeInput) {
     for (let attempt = 1; attempt <= MAX_CODE_ATTEMPTS; attempt++) {
       let code = '';
       while (!code) {
-        code = (await rl.question('Enter the MFA code sent to your phone: ')).trim();
+        code = (await rl.question('Enter the MFA code: ')).trim();
       }
 
       // A verification that finished after its budget ran out lands while the
@@ -209,7 +222,7 @@ async function submitCode(page, codeInput) {
 
       if (await codeAccepted(codeInput, alerts, staleAlerts)) return;
 
-      console.log('That code was not accepted. Check the message and try again.');
+      console.log('That code was not accepted. Check it and try again.');
     }
 
     // The guard above only rescues a wrong verdict at the top of a *later*
@@ -221,6 +234,47 @@ async function submitCode(page, codeInput) {
     throw new Error(`The MFA code was not accepted after ${MAX_CODE_ATTEMPTS} attempts.`);
   } finally {
     rl.close();
+  }
+}
+
+// Clicks through to the text-message method on the verification-method page.
+//
+// How far away that method is varies by account. Entra ID opens on the page of
+// the account's preferred method — a code from the Authenticator app, say —
+// which offers "Sign in another way" to the list of the other methods; that
+// list then shows only the first few and keeps the rest, text among them,
+// behind "Show more verification methods". An account can also land on the list
+// straight away, and one whose only method is text gets no list at all, which
+// is why the caller leaves this unused when no choice is on offer.
+//
+// So instead of a fixed sequence of clicks, each reveal link is clicked only
+// when it is what is actually on the page, and the text button is looked for
+// again after every click. A link Entra ID stops showing — or starts showing —
+// costs nothing that way. The run fails only once no link is left unclicked and
+// the text button still has not appeared, which firstVisible reports by naming
+// what it waited for.
+//
+// Those names are the caller's to choose, and they reach the user verbatim in
+// that report — so a link has to be handed in under the same name the race
+// before this one gives it, or the two timeouts describe one missing link as
+// two different things.
+async function chooseTextMethod(reveals, textMethod) {
+  const pending = new Map(Object.entries(reveals));
+  for (;;) {
+    const seen = await firstVisible(
+      { 'text method': textMethod, ...Object.fromEntries(pending) },
+      METHOD_CHOICE_TIMEOUT_MS,
+    );
+    if (seen === 'text method') {
+      await textMethod.click();
+      return;
+    }
+    // Dropped before it is clicked rather than after: a link that survives its
+    // own click — one that expands the list in place would — must not be picked
+    // again in the next round instead of the link that is meant to follow it.
+    const link = pending.get(seen);
+    pending.delete(seen);
+    await link.click();
   }
 }
 
@@ -256,31 +310,77 @@ try {
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     // A rejected password never reaches the MFA step: the page stays where it is
-    // with an error banner. Race that banner against the two shapes the MFA step
-    // can take, so a wrong value in ".env" is reported as a wrong value instead
-    // of surfacing later as a timeout on a locator unrelated to the cause.
+    // with an error banner. Race that banner against the shapes the MFA step can
+    // take, so a wrong value in ".env" is reported as a wrong value instead of
+    // surfacing later as a timeout on a locator unrelated to the cause.
+    //
+    // The text button is one of those shapes in its own right, not only
+    // something the reveal links lead to. An account whose method list is short
+    // enough to carry "Text ..." among its first few entries lands on a page
+    // with neither link on it — "Sign in another way" is what produced that
+    // page, and "Show more verification methods" only appears once the list is
+    // long enough to be hiding something — so waiting for the links alone would
+    // time out naming four things that never came while the button it wants was
+    // on screen the whole time.
     const passwordError = page.locator('#passwordError');
     const anotherWay = page.getByRole('link', { name: 'Sign in another way' });
+    const moreMethods = page.getByRole('link', { name: 'Show more verification methods' });
+    // The phone button's name carries a masked number that differs per account,
+    // so match on the "Text" prefix — which an account with two text-capable
+    // numbers registered matches twice, one button per number. Playwright's
+    // strict mode fails every read of a locator that matches more than one
+    // element, so without the .first() such an account would not merely pick
+    // the wrong number, it would not get past this page at all: the rejection
+    // inside chooseTextMethod's wait comes back as firstVisible's timeout,
+    // blaming a button that never appeared for two that did. Either number
+    // texts the same person, so take the first and let the login go on.
+    const textMethod = page.getByRole('button', { name: /^Text/ }).first();
     const codeInput = page.getByRole('textbox', { name: 'Enter code' });
     const step = await firstVisible(
-      { 'password error': passwordError, 'method choice': anotherWay, 'code entry': codeInput },
+      {
+        'password error': passwordError,
+        'method choice': anotherWay,
+        'method list': moreMethods,
+        'text method': textMethod,
+        'code entry': codeInput,
+      },
       60000,
     );
     if (step === 'password error') {
       throw new Error(`Sign-in was rejected: ${(await passwordError.innerText()).trim()}`);
     }
 
-    // Choose SMS as the verification method. The link is only offered when the
-    // account has more than one method registered — with text as the only or
-    // default method, Entra ID goes straight to the code-entry page. The phone
-    // button's name carries a masked number that differs per account, so match
-    // on the "Text" prefix.
-    if (step === 'method choice') {
-      await anotherWay.click();
-      await page.getByRole('button', { name: /^Text/ }).click();
+    // Choose SMS as the verification method — but only when a choice is on
+    // offer, which is asked of the page rather than read off which locator won
+    // the race above. The preferred method's page carries its own code box
+    // *and* the link to the other methods, so both are up at the same moment
+    // and either can win; the link is the one that decides what happens next,
+    // and a code box that belongs to the Authenticator app is no reason to stop
+    // looking for the phone. An account with text as its only method is the one
+    // that has neither link: it is already on the right code page, and there is
+    // nothing here to click.
+    //
+    // Asked with a wait rather than three reads of what happens to be painted
+    // this instant: the box and the link come up together, but a box that wins
+    // by a frame would otherwise have the script conclude there is no choice
+    // and sit out the Authenticator prompt it meant to leave behind.
+    const methodOffered = await firstVisible(
+      { 'method choice': anotherWay, 'method list': moreMethods, 'text method': textMethod },
+      METHOD_OFFER_GRACE_MS,
+    ).then(() => true, () => false);
+    if (methodOffered) {
+      await chooseTextMethod({ 'method choice': anotherWay, 'method list': moreMethods }, textMethod);
+      console.log('An MFA code has been sent to your phone.');
+    } else {
+      // The phone can only be named when this run is what put the page on it.
+      // Nothing was on offer here, so the account has one method and the page
+      // is already asking for its code — but which method that is, nothing this
+      // script reads will say. Text-only accounts have had their message by
+      // now; an Authenticator-only account is waiting on its app, and telling
+      // that user a text is on its way sends them to a phone that never buzzes.
+      console.log('The account offers a single verification method — enter the code it is asking for.');
     }
 
-    console.log('An MFA code has been sent to your phone.');
     await submitCode(page, codeInput);
 
     // Entra ID may interpose a "Stay signed in?" prompt between MFA and the SPA.
