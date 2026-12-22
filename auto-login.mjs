@@ -297,9 +297,18 @@ try {
     await page.getByRole('button', { name: 'Sign in' }).click();
 
     // A rejected password never reaches the MFA step: the page stays where it is
-    // with an error banner. Race that banner against the two shapes the MFA step
-    // can take, so a wrong value in ".env" is reported as a wrong value instead
-    // of surfacing later as a timeout on a locator unrelated to the cause.
+    // with an error banner. Race that banner against the shapes the MFA step can
+    // take, so a wrong value in ".env" is reported as a wrong value instead of
+    // surfacing later as a timeout on a locator unrelated to the cause.
+    //
+    // The text button is one of those shapes in its own right, not only
+    // something the reveal links lead to. An account whose method list is short
+    // enough to carry "Text ..." among its first few entries lands on a page
+    // with neither link on it — "Sign in another way" is what produced that
+    // page, and "Show more verification methods" only appears once the list is
+    // long enough to be hiding something — so waiting for the links alone would
+    // time out naming four things that never came while the button it wants was
+    // on screen the whole time.
     const passwordError = page.locator('#passwordError');
     const anotherWay = page.getByRole('link', { name: 'Sign in another way' });
     const moreMethods = page.getByRole('link', { name: 'Show more verification methods' });
@@ -312,6 +321,7 @@ try {
         'password error': passwordError,
         'method choice': anotherWay,
         'method list': moreMethods,
+        'text method': textMethod,
         'code entry': codeInput,
       },
       60000,
