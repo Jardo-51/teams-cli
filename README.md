@@ -33,9 +33,11 @@ browser build of its own, and `package.json` allows a newer 1.x — it is
 A build that is missing is named as missing the next time a command opens the
 browser.
 
-A machine missing the shared libraries Chromium needs gets them from
-`pnpm exec playwright install --with-deps chromium`, which installs distribution
-packages and so asks for root.
+A Debian or Ubuntu machine missing the shared libraries Chromium needs gets them
+from `pnpm exec playwright install --with-deps chromium`, which installs packages
+through `apt-get` and so asks for root. On other Linux distributions, install the
+libraries with the system's own package manager and leave `--with-deps` out: it
+fails without `apt-get`, before it gets to downloading the browser.
 
 ## Usage
 
