@@ -38,8 +38,8 @@ jobs:
       # package.json fails here rather than at whichever install first notices.
       - run: pnpm install --frozen-lockfile
         env:
-          # Nothing here drives a browser — the commands get theirs from the Nix
-          # shell — so downloading one would only cost time.
+          # Nothing this job runs drives a browser — it parses the scripts and
+          # runs the tests — so downloading one would only cost time.
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
 
       - run: pnpm run check

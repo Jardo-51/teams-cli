@@ -6,24 +6,32 @@ reactions on them or take them back.
 
 ## Requirements
 
-- [Nix](https://nixos.org/) with flakes enabled (provides Node.js, pnpm, and the
-  Playwright browsers).
-- Node.js 22 or newer, which the dev shell already provides. The floor is
-  declared as `engines` in `package.json`: the test runner expands the
-  `test/*.test.mjs` glob itself, which older versions leave to the shell.
+- Node.js 22 or newer. The floor is declared as `engines` in `package.json`: the
+  test runner expands the `test/*.test.mjs` glob itself, which older versions
+  leave to the shell.
+- [pnpm](https://pnpm.io/), which installs the dependencies and the browser.
 
 ## Setup
 
-Install dependencies:
+Install the dependencies and the browser the commands drive:
 
 ```bash
-nix develop --command pnpm install
+pnpm install
+pnpm exec playwright install chromium
 ```
 
-## Usage
+Chromium is the only browser any of the commands open, so there is no reason to
+fetch the others. Playwright puts it in a cache of its own outside the project
+(`~/.cache/ms-playwright` on Linux by default; `PLAYWRIGHT_BROWSERS_PATH`
+overrides where), so the download is shared with every other project on the
+machine asking for the same version. `pnpm install` on its own does not fetch
+it: pnpm does not run the dependency's install script that otherwise would.
 
-All commands run inside the Playwright dev shell (`.#playwright`), which provides
-the browsers.
+A machine missing the shared libraries Chromium needs gets them from
+`pnpm exec playwright install --with-deps chromium`, which installs distribution
+packages and so asks for root.
+
+## Usage
 
 ### 1. Log in
 
@@ -35,7 +43,7 @@ the chat-list appears the session is saved automatically, and the script tells y
 when Teams has finished filling in its emoji catalog and the window can be closed.
 
 ```bash
-nix develop .#playwright --command node manual-login.mjs
+node manual-login.mjs
 ```
 
 **Automatic.** Fills the account, password and MFA method for you and runs
@@ -56,7 +64,7 @@ once the session is saved. Text-message MFA is the only method this script
 drives — an account with no phone method registered has to log in manually.
 
 ```bash
-nix develop .#playwright --command node auto-login.mjs
+node auto-login.mjs
 ```
 
 `.env` holds your credentials, so it is git-ignored — do not commit it. Only
@@ -82,7 +90,7 @@ Posts a message into the chat whose name matches `<chat name>` (partial,
 case-insensitive).
 
 ```bash
-nix develop .#playwright --command node post-message.mjs "<chat name>" "<message>"
+node post-message.mjs "<chat name>" "<message>"
 ```
 
 The message is posted as a single message, with its line breaks intact and none
@@ -91,7 +99,7 @@ several lines stays one message, and a line starting `- ` does not become a
 bullet:
 
 ```bash
-nix develop .#playwright --command node post-message.mjs "Developers" "Release notes:
+node post-message.mjs "Developers" "Release notes:
 - FE: new chat list
 - BE: faster search"
 ```
@@ -111,7 +119,7 @@ Add `--dry-run` to put the message into the compose box **without sending** — 
 safe way to confirm the correct chat is targeted:
 
 ```bash
-nix develop .#playwright --command node post-message.mjs "Developers" "Hello" --dry-run
+node post-message.mjs "Developers" "Hello" --dry-run
 ```
 
 ### 3. Read recent messages
@@ -120,14 +128,14 @@ Reads the recent messages of the chat whose name matches `<chat name>` (partial,
 case-insensitive) and writes them to `<output file>` as JSON.
 
 ```bash
-nix develop .#playwright --command node read-chat-messages.mjs "<chat name>" "<period>" "<output file>"
+node read-chat-messages.mjs "<chat name>" "<period>" "<output file>"
 ```
 
 `<period>` is a relative time span ending "now" — a number followed by `m`
 (minutes), `h` (hours) or `d` (days):
 
 ```bash
-nix develop .#playwright --command node read-chat-messages.mjs "Developers" "2d" messages.json
+node read-chat-messages.mjs "Developers" "2d" messages.json
 ```
 
 Add `--without-reactions-only` to keep just the messages nobody has reacted to
@@ -135,7 +143,7 @@ Add `--without-reactions-only` to keep just the messages nobody has reacted to
 since the reaction authors then never have to be read:
 
 ```bash
-nix develop .#playwright --command node read-chat-messages.mjs "Developers" "2d" messages.json --without-reactions-only
+node read-chat-messages.mjs "Developers" "2d" messages.json --without-reactions-only
 ```
 
 The output file holds real names and message bodies, so treat it like the chat
@@ -177,14 +185,14 @@ Reacts with `<emoji>` to the messages `<message ids>` in the chat whose name
 matches `<chat name>` (partial, case-insensitive).
 
 ```bash
-nix develop .#playwright --command node react-to-message.mjs "<chat name>" "<message ids>" "<emoji>"
+node react-to-message.mjs "<chat name>" "<message ids>" "<emoji>"
 ```
 
 The ids and the emoji are the ones `read-chat-messages.mjs` reports, so its
 output can be fed straight back in:
 
 ```bash
-nix develop .#playwright --command node react-to-message.mjs "Developers" "1785922526738" "👍"
+node react-to-message.mjs "Developers" "1785922526738" "👍"
 ```
 
 Several messages can be reacted to at once by passing their ids as one
@@ -193,7 +201,7 @@ chat are opened once for the whole list rather than once per message, so this is
 quicker than a run per message:
 
 ```bash
-nix develop .#playwright --command node react-to-message.mjs "Developers" "1785922526738,1785922530011,1785922612903" "👍"
+node react-to-message.mjs "Developers" "1785922526738,1785922530011,1785922612903" "👍"
 ```
 
 The ids are worked through newest first, whatever order they are given in, so
@@ -253,11 +261,11 @@ takes the same arguments as `react-to-message.mjs`, including the comma-separate
 list of ids, and undoes exactly what that command does:
 
 ```bash
-nix develop .#playwright --command node unreact-to-message.mjs "<chat name>" "<message ids>" "<emoji>"
+node unreact-to-message.mjs "<chat name>" "<message ids>" "<emoji>"
 ```
 
 ```bash
-nix develop .#playwright --command node unreact-to-message.mjs "Developers" "1785922526738,1785922530011" "👍"
+node unreact-to-message.mjs "Developers" "1785922526738,1785922530011" "👍"
 ```
 
 Only your own reaction can be removed — Teams offers no way to take back someone
@@ -331,10 +339,10 @@ The daemon exits by itself after 15 minutes without a command
 running overnight. It can also be driven by hand:
 
 ```bash
-nix develop .#playwright --command node teams-daemon.mjs --status
-nix develop .#playwright --command node teams-daemon.mjs --stop
-nix develop .#playwright --command node teams-daemon.mjs            # start in the foreground
-nix develop .#playwright --command node teams-daemon.mjs --headed   # ...with a visible window, for debugging
+node teams-daemon.mjs --status
+node teams-daemon.mjs --stop
+node teams-daemon.mjs            # start in the foreground
+node teams-daemon.mjs --headed   # ...with a visible window, for debugging
 ```
 
 Worth knowing:
@@ -389,8 +397,8 @@ that they can be run, and tested, without one.
 ## Tests
 
 ```bash
-nix develop --command pnpm test        # the tests in test/
-nix develop --command pnpm run check   # node --check on every script
+pnpm test        # the tests in test/
+pnpm run check   # node --check on every script
 ```
 
 The tests use `node:test` from the standard library and cover what `parsing.mjs`

@@ -1,7 +1,7 @@
 import { beginLogin, waitForSignedIn, waitForEmojiCatalog, PROFILE_DIR, AUTH_PATH } from './teams.mjs';
 
 // Usage:
-//   nix develop .#playwright --command node manual-login.mjs
+//   node manual-login.mjs
 //
 // Opens Teams in a visible browser using the persistent profile. Because a
 // persistent profile drops session cookies when reopened (and not all tenants

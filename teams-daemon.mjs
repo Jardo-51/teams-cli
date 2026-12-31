@@ -8,9 +8,9 @@ import {
 } from './daemon.mjs';
 
 // Usage:
-//   nix develop .#playwright --command node teams-daemon.mjs [--headed]
-//   nix develop .#playwright --command node teams-daemon.mjs --stop
-//   nix develop .#playwright --command node teams-daemon.mjs --status
+//   node teams-daemon.mjs [--headed]
+//   node teams-daemon.mjs --stop
+//   node teams-daemon.mjs --status
 //
 // Holds a signed-in Teams browser open so the other scripts do not each pay for
 // a cold boot of the SPA. They start it themselves when they need it, so running
