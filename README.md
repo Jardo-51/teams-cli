@@ -27,6 +27,12 @@ overrides where), so the download is shared with every other project on the
 machine asking for the same version. `pnpm install` on its own does not fetch
 it: pnpm does not run the dependency's install script that otherwise would.
 
+Run the second command again after upgrading Playwright. Each version wants a
+browser build of its own, and `package.json` allows a newer 1.x — it is
+`pnpm-lock.yaml` that holds the version steady until it is updated on purpose.
+A build that is missing is named as missing the next time a command opens the
+browser.
+
 A machine missing the shared libraries Chromium needs gets them from
 `pnpm exec playwright install --with-deps chromium`, which installs distribution
 packages and so asks for root.
