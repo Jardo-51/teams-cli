@@ -25,7 +25,7 @@ fetch the others. Playwright puts it in a cache of its own outside the project
 (`~/.cache/ms-playwright` on Linux by default; `PLAYWRIGHT_BROWSERS_PATH`
 overrides where), so the download is shared with every other project on the
 machine asking for the same version. `pnpm install` on its own does not fetch
-it: pnpm does not run the dependency's install script that otherwise would.
+it: Playwright downloads browsers only when asked to.
 
 Run the second command again after upgrading Playwright. Each version wants a
 browser build of its own, and `package.json` allows a newer 1.x — it is
