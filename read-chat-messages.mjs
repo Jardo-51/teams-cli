@@ -9,7 +9,7 @@ import {
 } from './parsing.mjs';
 
 // Usage:
-//   nix develop .#playwright --command node read-chat-messages.mjs "<chat name>" "<period>" "<output file>" [--without-reactions-only]
+//   node read-chat-messages.mjs "<chat name>" "<period>" "<output file>" [--without-reactions-only]
 //
 // Reads the recent messages of the Teams chat whose name matches <chat name>
 // and writes them to <output file> as JSON.

@@ -6,7 +6,7 @@ import {
 import { emojiArgumentError, parseMessageIds } from './parsing.mjs';
 
 // Usage:
-//   nix develop .#playwright --command node unreact-to-message.mjs "<chat name>" "<message ids>" "<emoji>"
+//   node unreact-to-message.mjs "<chat name>" "<message ids>" "<emoji>"
 //
 // Takes back the <emoji> reaction we left on the messages <message ids> in the
 // Teams chat whose name matches <chat name> — the counterpart of

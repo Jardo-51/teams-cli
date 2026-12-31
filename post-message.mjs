@@ -4,7 +4,7 @@ import {
 import { parsePostMessageArgs } from './parsing.mjs';
 
 // Usage:
-//   nix develop .#playwright --command node post-message.mjs "<chat name>" "<message>" [--dry-run]
+//   node post-message.mjs "<chat name>" "<message>" [--dry-run]
 //
 // Posts <message> into the Teams chat whose name matches <chat name>. It may
 // span several lines; the whole of it goes out as a single message, with its

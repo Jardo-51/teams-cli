@@ -7,12 +7,12 @@ them.
 
 ## Checks
 
-`nix develop --command pnpm test` runs the tests (`node:test`, files in `test/`)
-and `nix develop --command pnpm run check` parses every script; both run in CI on
-every push and pull request. Only what needs no browser can be covered that way,
-which is what `parsing.mjs` is for — anything pure belongs there rather than
-inline in a command. Everything that drives the page is still only proven by
-running the command against a live session.
+`pnpm test` runs the tests (`node:test`, files in `test/`) and `pnpm run check`
+parses every script; both run in CI on every push and pull request. Only what
+needs no browser can be covered that way, which is what `parsing.mjs` is for —
+anything pure belongs there rather than inline in a command. Everything that
+drives the page is still only proven by running the command against a live
+session.
 
 ## Gotchas
 

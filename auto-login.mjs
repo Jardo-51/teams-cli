@@ -7,7 +7,7 @@ import {
 } from './teams.mjs';
 
 // Usage:
-//   nix develop .#playwright --command node auto-login.mjs
+//   node auto-login.mjs
 //
 // Same as manual-login.mjs, but fills the account, password and MFA method
 // automatically. The email and password are read from a git-ignored ".env"
